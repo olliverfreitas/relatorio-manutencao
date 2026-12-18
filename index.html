@@ -64,6 +64,9 @@ main{max-width:1000px;margin:0 auto;padding:16px max(14px,env(safe-area-inset-le
 .row .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
 .row .rb{display:flex;gap:6px;justify-content:flex-end}
 .add{margin-top:10px;width:100%;border-style:dashed;color:var(--pri-ink)}
+.ck{display:flex;gap:8px}.ck button:not(.ic){flex:1;font-size:15px}
+.ck .ok.on{background:var(--okbg);color:var(--ok);border-color:currentColor}.ck .pe.on{background:var(--warnbg);color:var(--warn);border-color:currentColor}
+@media (min-width:640px){.chk-row .body{grid-template-columns:minmax(0,1fr) 300px;align-items:center}}
 /* fotos */
 .sh{display:flex;gap:8px;align-items:center;margin-bottom:12px}
 .sh input{font-weight:700;font-size:17px}
@@ -166,6 +169,7 @@ const TIPOS=['Preventiva','Corretiva','Preditiva','Emergencial','Instalação','
 const PRIOR=['Baixa','Normal','Alta','Urgente'];
 const STAT=['Concluída','Parcial','Não executada'];
 const CRIT=['Baixa','Média','Alta'];
+const CHECK_PADRAO=['Limpeza geral da ETE','Limpeza de tanques e caixas','Limpeza de canaletas','Inspeção de bombas','Inspeção de motores','Verificação dos sopradores','Verificação do sistema de aeração','Inspeção dos painéis elétricos','Remoção de lodo e resíduos','Verificação de vazamentos','Organização da área','Teste de funcionamento'];
 const COND=['Operando normalmente','Operando com restrições','Fora de operação','Não se aplica'];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const p2=n=>String(n).padStart(2,'0');
@@ -200,14 +204,18 @@ function novo(seq){return{id:uid(),createdAt:Date.now(),updatedAt:Date.now(),sta
  local:{nome:'',endereco:'',cidade:'',uf:'',ref:'',gps:''},data:hoje(),horaInicio:agora(),horaFim:'',equipe:'',
  fiscal:{nome:'',cargo:'',empresa:''},atividades:[{id:uid(),texto:'',status:'Concluída'}],materiais:[],pendencias:[],
  observacoes:'',recomendacoes:'',condicao:'Operando normalmente',
+ checklist:CHECK_PADRAO.map(t=>({id:uid(),item:t,st:''})),
  fotoSecoes:[{id:uid(),titulo:'Antes do serviço',fotos:[]},{id:uid(),titulo:'Durante o serviço',fotos:[]},{id:uid(),titulo:'Depois do serviço',fotos:[]}],assin:null}}
-function migrar(r){const d=novo(0);for(const k in d)if(r[k]===undefined)r[k]=d[k];for(const k of['local','fiscal'])r[k]={...d[k],...r[k]};return r}
+function migrar(r){if(r.checklist===undefined&&r.status==='finalizado')r.checklist=[];const d=novo(0);for(const k in d)if(r[k]===undefined)r[k]=d[k];for(const k of['local','fiscal'])r[k]={...d[k],...r[k]};return r}
+const chkItens=r=>(r.checklist||[]).filter(c=>c.item.trim());
+const chkFalta=r=>chkItens(r).filter(c=>!c.st).length;
 function validar(r){const p=[];
  if(!r.cliente.trim())p.push(['Informe o cliente','dados','f_cliente']);
  if(!(r.local.nome.trim()||r.local.endereco.trim()))p.push(['Informe o local do atendimento','dados','f_local_nome']);
  if(!r.data)p.push(['Informe a data','dados','f_data']);
  if(!r.horaInicio)p.push(['Informe a hora de início','dados','f_horaInicio']);
  if(!r.atividades.some(a=>a.texto.trim()))p.push(['Registre ao menos uma atividade executada','servico',null]);
+ {const n=chkFalta(r);if(n)p.push([`Marque ${n} item(ns) do checklist como ok ou pendente`,'servico',null])}
  return p}
 const nFotos=r=>r.fotoSecoes.reduce((a,s)=>a+s.fotos.length,0);
 const tituloDe=r=>r.titulo.trim()||r.sistema.trim()||`Manutenção ${r.tipo.toLowerCase()}`;
@@ -304,20 +312,25 @@ function lista(name,i,inner){const L=cur[name].length;return `<div class="row"><
  <button type="button" class="ic" data-act="lmv" data-list="${name}" data-i="${i}" data-d="1" aria-label="Mover para baixo" ${i<L-1?'':'disabled'}>↓</button>
  <button type="button" class="ic danger" data-act="lrm" data-list="${name}" data-i="${i}" aria-label="Remover">✕</button></div></div></div>`}
 const sel=(path,opts,v)=>`<select data-l="${path}">${opts.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')}</select>`;
-function tServico(){const r=cur;return `
- <section class="card"><h2><span class="n">05</span>Atividades executadas</h2><p class="hint">Uma atividade por item, na ordem em que foi feita.</p>
+function tServico(){const r=cur,ci=chkItens(r);return `
+ <section class="card"><h2><span class="n">05</span>Checklist de manutenção</h2><p class="hint">Toque em OK ou Pendente em cada item. Toque de novo para desmarcar. ${ci.length?`<b>${ci.length-chkFalta(r)} de ${ci.length}</b> marcados.`:''}</p>
+ ${r.checklist.map((c,i)=>`<div class="row chk-row"><span class="n">${p2(i+1)}</span><div class="body"><input data-l="checklist.${i}.item" value="${esc(c.item)}" placeholder="Item inspecionado" aria-label="Item ${i+1}">
+  <div class="ck"><button type="button" class="ok${c.st==='ok'?' on':''}" data-act="ck" data-i="${i}" data-v="ok" aria-pressed="${c.st==='ok'}">OK</button><button type="button" class="pe${c.st==='pend'?' on':''}" data-act="ck" data-i="${i}" data-v="pend" aria-pressed="${c.st==='pend'}">Pendente</button>
+  <button type="button" class="ic danger" data-act="lrm" data-list="checklist" data-i="${i}" aria-label="Remover item">✕</button></div></div></div>`).join('')||'<div class="empty">Checklist vazio.</div>'}
+ <div class="padd"><button type="button" class="add" style="margin:0" data-act="ladd" data-list="checklist">+ Adicionar item</button>${chkFalta(r)?'<button type="button" data-act="ckall">Marcar restantes como OK</button>':''}</div></section>
+ <section class="card"><h2><span class="n">06</span>Atividades executadas</h2><p class="hint">Uma atividade por item, na ordem em que foi feita.</p>
  ${r.atividades.map((a,i)=>lista('atividades',i,`<textarea data-l="atividades.${i}.texto" rows="2" placeholder="Descreva a atividade executada">${esc(a.texto)}</textarea>
   <div class="meta">${sel(`atividades.${i}.status`,STAT,a.status)}</div>`)).join('')||'<div class="empty">Nenhuma atividade.</div>'}
  <button type="button" class="add" data-act="ladd" data-list="atividades">+ Adicionar atividade</button></section>
- <section class="card"><h2><span class="n">06</span>Materiais utilizados</h2>
+ <section class="card"><h2><span class="n">07</span>Materiais utilizados</h2>
  ${r.materiais.map((m,i)=>lista('materiais',i,`<input data-l="materiais.${i}.item" value="${esc(m.item)}" placeholder="Material / peça">
   <div class="meta"><input data-l="materiais.${i}.qtd" value="${esc(m.qtd)}" inputmode="decimal" placeholder="Quantidade"><input data-l="materiais.${i}.un" value="${esc(m.un)}" placeholder="Unidade (un, m, kg…)"></div>`)).join('')||'<div class="empty">Nenhum material registrado.</div>'}
  <button type="button" class="add" data-act="ladd" data-list="materiais">+ Adicionar material</button></section>
- <section class="card"><h2><span class="n">07</span>Pendências</h2><p class="hint">O que ficou por fazer, quem resolve e até quando.</p>
+ <section class="card"><h2><span class="n">08</span>Pendências</h2><p class="hint">O que ficou por fazer, quem resolve e até quando.</p>
  ${r.pendencias.map((p,i)=>lista('pendencias',i,`<textarea data-l="pendencias.${i}.texto" rows="2" placeholder="Descreva a pendência">${esc(p.texto)}</textarea>
   <div class="meta"><input data-l="pendencias.${i}.resp" value="${esc(p.resp)}" placeholder="Responsável"><input type="date" data-l="pendencias.${i}.prazo" value="${esc(p.prazo)}" aria-label="Prazo">${sel(`pendencias.${i}.crit`,CRIT,p.crit)}</div>`)).join('')||'<div class="empty">Nenhuma pendência.</div>'}
  <button type="button" class="add" data-act="ladd" data-list="pendencias">+ Adicionar pendência</button></section>
- <section class="card"><h2><span class="n">08</span>Observações e recomendações</h2><div class="grid">
+ <section class="card"><h2><span class="n">09</span>Observações e recomendações</h2><div class="grid">
  ${fld('observacoes','Observações',{ta:1,full:1,rows:4,ph:'Condições encontradas, ocorrências, informações relevantes'})}
  ${fld('recomendacoes','Recomendações',{ta:1,full:1,rows:3,ph:'Melhorias, próximos passos, peças a substituir'})}
  ${fld('condicao','Condição do sistema ao final',{sel:COND})}</div></section>`}
@@ -348,7 +361,7 @@ function tFinal(){const r=cur;
  <button class="pri big" data-act="prev">Prévia e PDF</button>
  <button class="danger" style="margin-top:14px;width:100%" data-act="reabrir">Reabrir para edição (remove as assinaturas)</button></section>`}
  const p=validar(r);
- const itens=[['Cliente informado',!!r.cliente.trim(),'dados'],['Local informado',!!(r.local.nome.trim()||r.local.endereco.trim()),'dados'],['Data e hora de início',!!(r.data&&r.horaInicio),'dados'],['Ao menos uma atividade',r.atividades.some(a=>a.texto.trim()),'servico'],['Fotos anexadas (opcional)',nFotos(r)>0,'fotos']];
+ const itens=[['Cliente informado',!!r.cliente.trim(),'dados'],['Local informado',!!(r.local.nome.trim()||r.local.endereco.trim()),'dados'],['Data e hora de início',!!(r.data&&r.horaInicio),'dados'],['Ao menos uma atividade',r.atividades.some(a=>a.texto.trim()),'servico'],[`Checklist preenchido (${chkItens(r).length-chkFalta(r)}/${chkItens(r).length})`,!chkFalta(r),'servico'],['Fotos anexadas (opcional)',nFotos(r)>0,'fotos']];
  return `<section class="card"><h2>Conferência</h2><p class="hint">Confira antes de assinar. Itens obrigatórios precisam estar preenchidos.</p>
  <ul class="chk">${itens.map(([t,ok,tb])=>`<li class="${ok?'y':'x'}"><i>${ok?'✓':'!'}</i><span>${t}</span>${ok?'':`<button class="ghost" data-act="tab" data-t="${tb}">Preencher</button>`}</li>`).join('')}</ul></section>
  <section class="card"><h2>Assinar e finalizar</h2>
@@ -374,14 +387,16 @@ const ACT={
  abrir:d=>abrir(d.id),voltar,
  async pdfde(d){await abrir(d.id);ACT.prev()},
  async dup(d){const o=await get('relatorios',d.id);if(!o)return;const r=migrar(JSON.parse(JSON.stringify(o)));Object.assign(r,{id:uid(),createdAt:Date.now(),updatedAt:Date.now(),status:'rascunho',assin:null,finalizadoEm:null,data:hoje(),horaInicio:agora(),horaFim:'',numero:novo(seqNext()).numero});
-  r.fotoSecoes.forEach(s=>s.fotos=[]);r.atividades.forEach(x=>x.id=uid());await put('relatorios',r);toast('Relatório duplicado (sem fotos e assinaturas)');renderHome()},
+  r.fotoSecoes.forEach(s=>s.fotos=[]);r.atividades.forEach(x=>x.id=uid());r.checklist.forEach(c=>{c.id=uid();c.st=''});await put('relatorios',r);toast('Relatório duplicado (sem fotos e assinaturas)');renderHome()},
  async excluir(d){const r=await get('relatorios',d.id);if(!r)return;if(!await ask('Excluir relatório?',`${r.numero} — ${tituloDe(migrar(r))}\nO relatório e as fotos serão apagados deste aparelho. Não dá para desfazer.`,'Excluir',true))return;
   for(const f of await fotosDe(d.id))await del('fotos',f.id);await del('relatorios',d.id);toast('Relatório excluído');renderHome()},
  tab(d){tab=d.t;renderTab();scrollTo(0,0)},
  agora(d){setP(cur,d.k,agora());touch();renderTab()},
  gps(){if(!navigator.geolocation)return toast('Localização indisponível neste aparelho');toast('Obtendo localização…');
   navigator.geolocation.getCurrentPosition(p=>{cur.local.gps=`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`;touch();renderTab()},()=>toast('Não foi possível obter a localização'),{enableHighAccuracy:true,timeout:15000})},
- ladd(d){const L=d.list,o=L==='atividades'?{id:uid(),texto:'',status:'Concluída'}:L==='materiais'?{id:uid(),item:'',qtd:'',un:'un'}:{id:uid(),texto:'',resp:'',prazo:'',crit:'Média'};cur[L].push(o);touch();renderTab();
+ ck(d){const c=cur.checklist[+d.i];c.st=c.st===d.v?'':d.v;touch();renderTab()},
+ ckall(){cur.checklist.forEach(c=>{if(c.item.trim()&&!c.st)c.st='ok'});touch();renderTab()},
+ ladd(d){const L=d.list,o=L==='checklist'?{id:uid(),item:'',st:''}:L==='atividades'?{id:uid(),texto:'',status:'Concluída'}:L==='materiais'?{id:uid(),item:'',qtd:'',un:'un'}:{id:uid(),texto:'',resp:'',prazo:'',crit:'Média'};cur[L].push(o);touch();renderTab();
   const els=document.querySelectorAll(`[data-l^="${L}.${cur[L].length-1}."]`);els[0]?.focus()},
  lmv(d){const A=cur[d.list],i=+d.i,j=i+(+d.d);if(j<0||j>=A.length)return;[A[i],A[j]]=[A[j],A[i]];touch();renderTab()},
  async lrm(d){const A=cur[d.list],i=+d.i,it=A[i];const has=it.texto||it.item;if(has&&!await ask('Remover item?',String(it.texto||it.item).slice(0,120),'Remover',true))return;A.splice(i,1);touch();renderTab()},
@@ -499,6 +514,7 @@ function montarLayout(r,fmt,info){
  function h3(t,keep=14){y+=3;need(LH(11.5)+keep);sub++;const lh=LH(11.5),bl=base(y,lh,11.5),num=`${sec}.${sub}`;T(m,bl,num,11.5,{b:1,c:C.pri});T(m+tw(num,11.5,true)+3,bl,t,11.5,{b:1,c:C.ink});y+=lh+2}
  function badge(x,yy,s,kind,size=8){const map={ok:['#E3FCEF','#006644'],warn:['#FFF0B3','#7A5200'],bad:['#FFEBE6','#BF2600'],info:['#DEEBFF','#0747A6'],neutro:['#EBECF0','#42526E']};const[bg,fg]=map[kind]||map.neutro;const w=tw(s,size,true)+4.4,h=size*0.3528*1.75;
   R(x,yy,w,h,{f:bg,r:h/2});T(x+2.2,yy+h/2+size*0.3528*0.35,s,size,{b:1,c:fg});return w}
+ function caixa(x,yy,on,cor){const z=3.8;if(on){R(x,yy,z,z,{f:cor,r:0.6});L(x+0.85,yy+2.0,x+1.6,yy+2.85,'#fff',0.55);L(x+1.6,yy+2.85,x+3.0,yy+1.05,'#fff',0.55)}else R(x,yy,z,z,{f:'#fff',s:'#8993A4',lw:0.3,r:0.6})}
  const kindSt=s=>s==='Concluída'?'ok':s==='Parcial'?'warn':'bad';
  const kindCr=s=>s==='Alta'?'bad':s==='Média'?'warn':'info';
  function table(cols,rows,o={}){const size=o.size||9.2,pd=2,lh=LH(size)*0.98,ws=cols.map(c=>c.w*CW),xs=[];let acc=m;ws.forEach(w=>{xs.push(acc);acc+=w});
@@ -506,11 +522,11 @@ function montarLayout(r,fmt,info){
   const head=()=>{if(!o.head)return;const hh=LH(8)+3.2;R(m,y,CW,hh,{f:C.ink});cols.forEach((c,i)=>T(tx(i,c.al),base(y+1.6,LH(8),8),c.h,8,{b:1,c:'#fff',al:c.al}));y+=hh};
   need((o.head?LH(8)+3.2:0)+lh+2*pd);if(!o.head)L(m,y,m+CW,y,C.line,0.25);head();
   rows.forEach((row,ri)=>{const cells=row.map(v=>v&&typeof v==='object'?v:{s:String(v??'')});
-   const lines=cells.map((c,i)=>c.badge?[c.badge]:wrap(c.s,size,c.b||cols[i].b,ws[i]-2*pd));const n=Math.max(1,...lines.map(l=>l.length));let off=0;
+   const lines=cells.map((c,i)=>c.badge?[c.badge]:c.chk?['']:wrap(c.s,size,c.b||cols[i].b,ws[i]-2*pd));const n=Math.max(1,...lines.map(l=>l.length));let off=0;
    while(off<n){const avail=Math.floor((H-F.bot-y-2*pd)/lh);if(avail<Math.min(2,n-off)){newPage();head();continue}
     const k=Math.min(avail,n-off),h=k*lh+2*pd;
     if(o.zebra&&ri%2)R(m,y,CW,h,{f:C.polar});if(o.key)R(m,y,ws[0],h,{f:C.polar});
-    cells.forEach((c,i)=>{if(c.badge){if(!off)badge(xs[i]+pd,y+pd+0.2,c.badge,c.kind,7.6)}else lines[i].slice(off,off+k).forEach((t,j)=>T(tx(i,cols[i].al),base(y+pd+j*lh,lh,size),t,size,{b:c.b||cols[i].b,c:c.c||cols[i].c||C.txt,al:cols[i].al}))});
+    cells.forEach((c,i)=>{if(c.chk){if(!off)caixa(xs[i]+ws[i]/2-1.9,y+pd+(lh-3.8)/2,c.on,c.cor)}else if(c.badge){if(!off)badge(xs[i]+pd,y+pd+0.2,c.badge,c.kind,7.6)}else lines[i].slice(off,off+k).forEach((t,j)=>T(tx(i,cols[i].al),base(y+pd+j*lh,lh,size),t,size,{b:c.b||cols[i].b,c:c.c||cols[i].c||C.txt,al:cols[i].al}))});
     L(m,y+h,m+CW,y+h,C.line,0.25);y+=h;off+=k}});y+=4}
  const ficha=rows=>{const rs=rows.filter(x=>String(x[1]??'').trim());if(rs.length)table([{w:mob?.38:.3,c:C.mut,b:1},{w:mob?.62:.7}],rs,{key:1,size:9.2})};
 
@@ -533,15 +549,16 @@ function montarLayout(r,fmt,info){
 
  /* ---- resumo + sumário ---- */
  newPage();
+ const ck=chkItens(r),ckOk=ck.filter(c=>c.st==='ok').length,ckPe=ck.filter(c=>c.st==='pend').length,ckSem=ck.length-ckOk-ckPe;
  const na=r.atividades.filter(a=>a.texto.trim()),nc=na.filter(a=>a.status==='Concluída').length,np=r.pendencias.filter(p=>p.texto.trim()).length,nf=r.fotoSecoes.reduce((a,s)=>a+s.fotos.filter(f=>info['f:'+f.id]).length,0),dur=duracao(r);
- {const txt=`Atendimento de manutenção ${r.tipo.toLowerCase()} realizado em ${fmtD(r.data)||'—'}${r.horaInicio?`, das ${r.horaInicio}${r.horaFim?' às '+r.horaFim:''}`:''}, em ${r.local.nome||r.local.endereco||'local não informado'}${r.cliente?`, para ${r.cliente}`:''}. Foram registradas ${na.length} atividade(s), das quais ${nc} concluída(s), ${np} pendência(s) e ${nf} foto(s). Condição do sistema ao final: ${r.condicao.toLowerCase()}.${fin?'':' Este documento é um rascunho: a visita ainda não foi assinada e finalizada.'}`;
+ {const txt=`Atendimento de manutenção ${r.tipo.toLowerCase()} realizado em ${fmtD(r.data)||'—'}${r.horaInicio?`, das ${r.horaInicio}${r.horaFim?' às '+r.horaFim:''}`:''}, em ${r.local.nome||r.local.endereco||'local não informado'}${r.cliente?`, para ${r.cliente}`:''}. ${ck.length?`No checklist de manutenção, ${ckOk} de ${ck.length} itens estão OK e ${ckPe} pendente(s). `:''}Foram registradas ${na.length} atividade(s), das quais ${nc} concluída(s), ${np} pendência(s) e ${nf} foto(s). Condição do sistema ao final: ${r.condicao.toLowerCase()}.${fin?'':' Este documento é um rascunho: a visita ainda não foi assinada e finalizada.'}`;
   const lines=wrap(txt,10.2,false,CW-14),lh=LH(10.2),h=lines.length*lh+15;R(m,y,CW,h,{f:C.polar,r:1.5});R(m,y,1.3,h,{f:C.pri});
   T(m+7,y+7,'Resumo do atendimento',8.6,{b:1,c:C.pri});lines.forEach((ln,i)=>T(m+7,base(y+10+i*lh,lh,10.2),ln,10.2,{c:C.ink}));y+=h+6}
  {const K=[{l:'Atividades',v:`${nc}/${na.length}`,s:'concluídas',d:1},{l:'Pendências',v:String(np),s:np?'em aberto':'nenhuma',c:np?'#C25100':'#006644'},{l:'Fotos',v:String(nf),s:'registradas'},{l:'Duração',v:dur||'—',s:dur?`${r.horaInicio} às ${r.horaFim}`:'término não informado'}];
   const per=mob?2:4,g=3,bw=(CW-g*(per-1))/per,bh=21;
   for(let i=0;i<K.length;i+=per){need(bh+3);K.slice(i,i+per).forEach((k,j)=>{const x=m+j*(bw+g),d=k.d;R(x,y,bw,bh,{f:d?C.pri:'#fff',s:d?null:C.line,r:1.8});
    T(x+3.5,y+6,k.l,7.6,{b:1,c:d?'#DEEBFF':C.mut});T(x+3.5,y+14.6,trunc(k.v,17,true,bw-6),17,{b:1,c:d?'#fff':(k.c||C.ink)});T(x+3.5,y+18.8,trunc(k.s,7,false,bw-6),7,{c:d?'#DEEBFF':C.mut})});y+=bh+g}y+=6}
- const secs=['Identificação','Local e período','Equipe e acompanhamento','Atividades executadas'];if(r.materiais.some(x=>x.item.trim()))secs.push('Materiais utilizados');secs.push('Pendências','Observações e recomendações');if(nf)secs.push('Registro fotográfico');secs.push('Termo de conclusão e assinaturas');
+ const secs=['Identificação','Local e período','Equipe e acompanhamento'];if(ck.length)secs.push('Checklist de manutenção');secs.push('Atividades executadas');if(r.materiais.some(x=>x.item.trim()))secs.push('Materiais utilizados');secs.push('Pendências','Observações e recomendações');if(nf)secs.push('Registro fotográfico');secs.push('Termo de conclusão e assinaturas');
  const tocOps=[];if(mob)newPage();
  {const lh=LH(15);need(lh+20);T(m,base(y,lh,15),'Sumário',15,{b:1,c:C.ink});y+=lh+1.6;L(m,y,m+CW,y,C.sky,0.5);y+=2;
   secs.forEach((t,i)=>{const rh=7.4;need(rh);const bl=y+4.9;T(m,bl,p2(i+1),9.6,{b:1,c:C.pri});T(m+10,bl,t,9.6,{b:1,c:C.ink});tocOps.push(T(W-m,bl,'',9.6,{b:1,c:C.mut,al:'r'}));L(m,y+rh,m+CW,y+rh,'#F1F4F9',0.3);y+=rh})}
@@ -554,6 +571,10 @@ function montarLayout(r,fmt,info){
  ficha([['Local / unidade',r.local.nome],['Endereço',r.local.endereco],['Cidade / UF',[r.local.cidade,r.local.uf].filter(Boolean).join(' / ')],['Ponto de referência',r.local.ref],['Coordenadas GPS',r.local.gps],['Data da visita',fmtD(r.data)],['Início',r.horaInicio],['Término',r.horaFim||(fin?'':'Em andamento')],['Duração',dur]]);
  h2('Equipe e acompanhamento');
  ficha([['Responsável técnico',TEC],['Equipe de apoio',r.equipe],['Fiscal / acompanhante',r.fiscal.nome||'Não informado'],['Cargo / função',r.fiscal.cargo],['Empresa / setor',r.fiscal.empresa]]);
+ if(ck.length){h2('Checklist de manutenção');
+  table([{w:.09,h:'Nº',al:'c',b:1,c:C.pri},{w:mob?.55:.63,h:'Item inspecionado'},{w:mob?.18:.14,h:'OK',al:'c'},{w:mob?.18:.14,h:'Pendente',al:'c'}],
+   ck.map((c,i)=>[p2(i+1),c.item,{chk:1,on:c.st==='ok',cor:'#36B37E'},{chk:1,on:c.st==='pend',cor:'#FF8B00'}]),{head:1,zebra:1,size:9.6});
+  y-=2;need(7);T(m,y+3.5,`${ckOk} item(ns) OK · ${ckPe} pendente(s)${ckSem?` · ${ckSem} sem marcação`:''}`,8.4,{c:C.mut});y+=8}
  h2('Atividades executadas');
  if(na.length)table([{w:.08,h:'Nº',al:'c',b:1,c:C.pri},{w:mob?.6:.7,h:'Descrição'},{w:mob?.32:.22,h:'Situação'}],na.map((a,i)=>[p2(i+1),a.texto,{badge:a.status,kind:kindSt(a.status)}]),{head:1,zebra:1});
  else para('Nenhuma atividade registrada.',{c:C.mut});
